@@ -2568,14 +2568,30 @@ def test_molmo2_backend_honors_configured_decoder(tmp_path, backend):
         backend=backend,
         frame_sample_mode="uniform_last_frame",
         max_fps=4,
-        sampling_fps=1,
     )
 
+    expected_indices = [0, 6, 12, 19]
     assert metadata["video_backend"] == backend
-    assert len(frames) == len(metadata["frames_indices"]) == 4
+    assert metadata["frames_indices"] == expected_indices
+    assert len(frames) == len(expected_indices)
     expected_type = torch.Tensor if backend == "torchcodec" else np.ndarray
     assert isinstance(frames, expected_type)
-    for frame, idx in zip(frames, metadata["frames_indices"]):
+    for frame, idx in zip(frames, expected_indices):
+        assert abs(round(float(np.asarray(frame).mean())) - idx) <= 1
+
+    # Verify fps-mode sampling_fps forwarding changes the sampled indices
+    # (sampling_fps=1 yields [0, 10], whereas default sampling_fps=2 yields [0, 5, 10]).
+    fps_frames, fps_meta = Molmo2VideoBackend.load_bytes(
+        video_bytes,
+        num_frames=3,
+        backend=backend,
+        frame_sample_mode="fps",
+        sampling_fps=1,
+    )
+    assert fps_meta["video_backend"] == backend
+    assert fps_meta["frames_indices"] == [0, 10]
+    assert isinstance(fps_frames, expected_type)
+    for frame, idx in zip(fps_frames, [0, 10]):
         assert abs(round(float(np.asarray(frame).mean())) - idx) <= 1
 
     if backend == "opencv":
@@ -2584,10 +2600,10 @@ def test_molmo2_backend_honors_configured_decoder(tmp_path, backend):
             frame_sample_mode="uniform_last_frame",
             num_frames=4,
             max_fps=4,
-            sampling_fps=1,
+            backend="torchcodec",
         )
         assert compat_meta["video_backend"] == "opencv"
-        assert compat_meta["frames_indices"] == metadata["frames_indices"]
+        assert compat_meta["frames_indices"] == expected_indices
         assert np.array_equal(compat_frames, frames)
 
 
@@ -2617,9 +2633,11 @@ def test_glmga_load_bytes_preserves_frame_type_on_padding(
     )
 
     expected_type = torch.Tensor if backend == "torchcodec" else np.ndarray
+    expected_indices = [0, 5, 10, 10] if max_frames == 3 else [0, 3, 6, 10]
     assert isinstance(frames, expected_type)
     assert metadata["video_backend"] == backend
-    assert frames.shape[0] == max_frames + (max_frames % 2)
+    assert metadata["frames_indices"] == expected_indices
+    assert frames.shape[0] == len(expected_indices) == 4
     if max_frames % 2:
         if isinstance(frames, torch.Tensor):
             assert torch.equal(frames[-1], frames[-2])
@@ -2652,5 +2670,7 @@ def test_molmo2_and_glmga_torchcodec_cuda_decodes_on_gpu(dummy_video_path):
     assert isinstance(glmga_frames, torch.Tensor)
     assert glmga_frames.device.type == "cuda"
     assert glmga_frames.shape[0] == 4
+    assert len(glmga_meta["frames_indices"]) == 4
+    assert glmga_meta["frames_indices"][-1] == glmga_meta["frames_indices"][-2]
     assert torch.equal(glmga_frames[-1], glmga_frames[-2])
     assert glmga_meta["video_backend"] == "torchcodec"

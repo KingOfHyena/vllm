@@ -1188,6 +1188,8 @@ class GLMGAVideoBackend(VideoBackend):
                 frames = torch.cat([frames, last], dim=0)
             else:
                 frames = np.concatenate([frames, last], axis=0)
+            if metadata.get("frames_indices"):
+                metadata["frames_indices"].append(metadata["frames_indices"][-1])
         return frames, metadata
 
 
@@ -1429,6 +1431,7 @@ class Molmo2VideoBackend(VideoLoader):
         frame_recovery: bool = False,
         **kwargs,
     ) -> tuple[npt.NDArray, dict[str, Any]]:
+        kwargs.pop("backend", None)
         return cast(
             tuple[npt.NDArray, dict[str, Any]],
             cls.load_bytes(
